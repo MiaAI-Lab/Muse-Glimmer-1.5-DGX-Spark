@@ -1,0 +1,12 @@
+scripts/local.sh
+.env
+__pycache__/
+*.pyc
+logs/
+run/
+runs/
+docs/
+handoff*.md
+*handoff*.md
+opt-loop/
+TensorFold/
