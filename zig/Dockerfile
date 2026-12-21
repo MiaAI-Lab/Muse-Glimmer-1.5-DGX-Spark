@@ -7,7 +7,7 @@ ARG BASE_IMAGE=nvcr.io/nvidia/pytorch:26.07-py3
 FROM ${BASE_IMAGE}
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      cmake make curl xz-utils git libturbojpeg libwebp7 \
+      cmake make curl xz-utils git \
     && rm -rf /var/lib/apt/lists/*
 
 ARG ZIG_VERSION=0.17.0
@@ -57,8 +57,31 @@ RUN git clone -q --depth 1 --branch "${XGRAMMAR_TAG}" --recurse-submodules --sha
       if [ -e "/tensorfold/$f" ]; then cp -a "/tensorfold/$f" /opt/tensorfold/share/doc/tensorfold/ || exit 1; fi; done && \
     rm -rf /tensorfold /deps /grammar /root/.cache/zig
 
+# Build TurboJPEG 3.1.4.1 and libwebp 1.6.0 for native JPEG/WebP vision inputs
+ARG JPEG_TURBO_VERSION=3.1.4.1
+ARG JPEG_TURBO_SHA256=ecae8008e2cc9ade2f2c1bb9d5e6d4fb73e7c433866a056bd82980741571a022
+ARG WEBP_VERSION=1.6.0
+ARG WEBP_SHA256=e4ab7009bf0629fd11982d4c2aa83964cf244cffba7347ecd39019a9e38c4564
+RUN mkdir -p /codecs && cd /codecs && \
+    curl -fsSL -o jpeg.tar.gz "https://github.com/libjpeg-turbo/libjpeg-turbo/releases/download/${JPEG_TURBO_VERSION}/libjpeg-turbo-${JPEG_TURBO_VERSION}.tar.gz" && \
+    echo "${JPEG_TURBO_SHA256}  jpeg.tar.gz" | sha256sum -c - && tar -xzf jpeg.tar.gz && \
+    cmake -S "libjpeg-turbo-${JPEG_TURBO_VERSION}" -B jpeg-build -DCMAKE_BUILD_TYPE=Release \
+      -DCMAKE_INSTALL_PREFIX=/codecs/jpeg-turbo -DCMAKE_INSTALL_LIBDIR=lib -DENABLE_STATIC=OFF && \
+    cmake --build jpeg-build -j4 --target install && \
+    curl -fsSL -o webp.tar.gz "https://storage.googleapis.com/downloads.webmproject.org/releases/webp/libwebp-${WEBP_VERSION}.tar.gz" && \
+    echo "${WEBP_SHA256}  webp.tar.gz" | sha256sum -c - && tar -xzf webp.tar.gz && \
+    cmake -S "libwebp-${WEBP_VERSION}" -B webp-build -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=ON \
+      -DCMAKE_INSTALL_PREFIX=/codecs/webp -DCMAKE_INSTALL_LIBDIR=lib -DWEBP_BUILD_ANIM_UTILS=OFF \
+      -DWEBP_BUILD_CWEBP=OFF -DWEBP_BUILD_DWEBP=OFF -DWEBP_BUILD_GIF2WEBP=OFF -DWEBP_BUILD_IMG2WEBP=OFF \
+      -DWEBP_BUILD_VWEBP=OFF -DWEBP_BUILD_WEBPINFO=OFF -DWEBP_BUILD_WEBPMUX=OFF -DWEBP_BUILD_EXTRAS=OFF && \
+    cmake --build webp-build -j4 --target install && \
+    cp -P /codecs/jpeg-turbo/lib/libturbojpeg.so.0* /codecs/webp/lib/libwebpdecoder.so.3* /opt/tensorfold/lib/ && \
+    rm -rf /codecs
+
 ARG IMAGE_HASH
 LABEL tf.hash=${IMAGE_HASH} tf.engine=zig-muse-glimmer tf.repo=${TF_REPO} tf.ref=${TF_REF}
 ENV PATH=/opt/tensorfold/bin:${PATH} \
-    LD_LIBRARY_PATH=/opt/tensorfold/lib:${LD_LIBRARY_PATH}
+    LD_LIBRARY_PATH=/opt/tensorfold/lib:${LD_LIBRARY_PATH} \
+    TENSORFOLD_LIBTURBOJPEG=/opt/tensorfold/lib/libturbojpeg.so.0 \
+    TENSORFOLD_LIBWEBP=/opt/tensorfold/lib/libwebpdecoder.so.3
 WORKDIR /workspace

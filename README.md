@@ -117,7 +117,7 @@ Native multimodal vision is **enabled by default (`VISION=1`)** alongside DFlash
 - **Up to 50 images per request** (`VISION_MAX_IMAGES=50`, configurable up to `64`).
 - **`65,536` visual tokens per request** (`VISION_IMAGE_TOKENS=65536`), dynamically shared across images in the request (up to `4,096` tokens for high-res single/few-image prompts, or `~1,310` tokens per image across a full 50-image batch).
 - **Large batch payload headroom:** `VISION_MAX_IMAGE_BYTES=67108864` (`64 MiB`/image, `128 MiB` total encoded bytes per request) so multi-image base64 requests do not hit the default `20 MiB` cap.
-- **Image formats:** PNG, JPEG, WebP, GIF (single frame), BMP, and TIFF via `data:image/...;base64,...` data URLs out of the box (Docker includes `libturbojpeg` + `libwebp7`; for host-native JPEG decoding run `sudo apt-get install -y libturbojpeg`; set `VISION_URLS=1` to also enable fetching public `https://` image/video URLs).
+- **Image formats:** PNG, JPEG, WebP, GIF (single frame), BMP, and TIFF via `data:image/...;base64,...` data URLs out of the box (Docker builds pinned `libjpeg-turbo 3.1.4.1` + `libwebp 1.6.0` into `/opt/tensorfold/lib/`; for host-native JPEG/WebP decoding, build those pinned versions and set `TENSORFOLD_LIBTURBOJPEG` / `TENSORFOLD_LIBWEBP`; set `VISION_URLS=1` to also enable fetching public `https://` image/video URLs).
 - **Video support:** Native temporal-2 video preprocessing and `2×2` spatial pooling (`VISION_VIDEO_TOKENS=32768`, requires `libtfvideo.so` on the host/container).
 - **Zero idle KV overhead:** Per-request image feature buffers are allocated lazily on demand and freed immediately after prompt prefill finishes, preserving the full 8-stream / `8.39M`-token FP8 KV pool.
 
