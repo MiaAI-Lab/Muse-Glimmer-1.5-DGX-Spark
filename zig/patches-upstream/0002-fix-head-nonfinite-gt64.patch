@@ -1,0 +1,26 @@
+diff --git a/zig/src/cuda_dense/backend.zig b/zig/src/cuda_dense/backend.zig
+--- a/zig/src/cuda_dense/backend.zig
++++ b/zig/src/cuda_dense/backend.zig
+@@ -572,7 +572,7 @@
+                 }
+                 at += n;
+             }
+-            const fused_nf: ?u64 = if (all_sampled and @hasDecl(R, "headNonfinite")) R.headNonfinite(x.e) else null;
++            const fused_nf: ?u64 = if (all_sampled and @hasDecl(R, "headNonfinite")) R.headNonfinite(x.e, total) else null;
+             if (total > 0 and fused_nf == null) try x.draws.pickRange(x.m.s.logits, 0, total, ring);
+             if (any_sampled) {
+                 if (all_sampled) {
+diff --git a/zig/src/families/muse_glimmer_nvfp4/cuda.zig b/zig/src/families/muse_glimmer_nvfp4/cuda.zig
+--- a/zig/src/families/muse_glimmer_nvfp4/cuda.zig
++++ b/zig/src/families/muse_glimmer_nvfp4/cuda.zig
+@@ -436,8 +436,8 @@
+ }
+ 
+ /// Fused nonfinite flag buffer written by `w4a16_head_softcap` (lets backend skip redundant argmax on sampled rounds!).
+-pub fn headNonfinite(e: dense.pass.Engine(R)) ?u64 {
+-    return if (e.own.fast_decode and e.w.head.mode == .fp4 and e.w.head.npad % 128 == 0) e.own.head_nonfinite.ptr else null;
++pub fn headNonfinite(e: dense.pass.Engine(R), heads: usize) ?u64 {
++    return if (e.own.fast_decode and heads > 0 and heads <= 64 and e.w.head.mode == .fp4 and e.w.head.npad % 128 == 0) e.own.head_nonfinite.ptr else null;
+ }
+ 
+ /// Fast W4A16 BF16xFP4 or hardware FP16xFP4 decode dispatch (sk=1, wave-balanced BN=64/128, PDL WFIRST).
