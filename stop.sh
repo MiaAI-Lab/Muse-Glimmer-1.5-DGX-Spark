@@ -9,6 +9,14 @@ set -euo pipefail
 cd "$(dirname "$(readlink -f "$0")")"
 source ./scripts/config.sh
 
+if [[ -s "$MUSE_GUARD_PID_FILE" ]]; then
+  guard_pid=$(cat "$MUSE_GUARD_PID_FILE" 2>/dev/null || true)
+  if [[ -n "$guard_pid" ]] && kill -0 "$guard_pid" 2>/dev/null; then
+    kill "$guard_pid" 2>/dev/null || true
+  fi
+  rm -f "$MUSE_GUARD_PID_FILE"
+fi
+
 usage() { awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$0"; }
 case "${1:-}" in
   help|-h|--help) usage; exit 0 ;;

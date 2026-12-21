@@ -203,6 +203,12 @@ if (( ! DRY )); then
     fi
     log "Available memory: ${HERE_GB} GiB"
   fi
+  MUSE_TENSORFOLD_MIN_FREE_MIB="${MUSE_TENSORFOLD_MIN_FREE_MIB:-32768}"
+  guard_rc=0
+  MIN_AVAIL_GIB="$MIN_AVAIL_GIB" \
+  MUSE_TENSORFOLD_MIN_FREE_MIB="$MUSE_TENSORFOLD_MIN_FREE_MIB" \
+    ./scripts/memory_guard.sh once || guard_rc=$?
+  (( guard_rc == 0 )) || die "host/device memory is insufficient (need ${MIN_AVAIL_GIB} GiB host and ${MUSE_TENSORFOLD_MIN_FREE_MIB} MiB device-free); TensorFold launch deferred"
 fi
 
 # ---------------------------------------------------------------- 3. launch
@@ -306,6 +312,19 @@ if smoke=$(curl -s --max-time 120 "${AUTH[@]}" "$URL/v1/chat/completions" -H 'Co
   log "OK: $smoke"
 else
   fail "the smoke test request failed; the server is still running"
+fi
+
+if [[ "$MUSE_MEMORY_GUARD" == 1 ]]; then
+  if [[ -s "$MUSE_GUARD_PID_FILE" ]] && kill -0 "$(cat "$MUSE_GUARD_PID_FILE")" 2>/dev/null; then
+    log "Memory guard already active (PID $(cat "$MUSE_GUARD_PID_FILE"))"
+  else
+    nohup env MIN_AVAIL_GIB="${MIN_AVAIL_GIB}" \
+      MUSE_TENSORFOLD_MIN_FREE_MIB="${MUSE_TENSORFOLD_MIN_FREE_MIB:-32768}" \
+      MUSE_GUARD_LOG="$LOG_DIR/memory-guard.log" \
+      ./scripts/memory_guard.sh daemon >>"$LOG_DIR/memory-guard.log" 2>&1 &
+    echo $! > "$MUSE_GUARD_PID_FILE"
+    log "Memory guard active (PID $!, threshold ${MIN_AVAIL_GIB} GiB host / ${MUSE_TENSORFOLD_MIN_FREE_MIB:-32768} MiB device)"
+  fi
 fi
 
 mem_here=$(mem_available_gib)
