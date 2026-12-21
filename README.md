@@ -244,7 +244,9 @@ Settings load in order: environment → `scripts/local.sh` → `.env` → defaul
 | `VISION_VIDEO_TOKENS`, `VISION_MAX_IMAGE_BYTES`, `VISION_URLS` | `32768`, `67108864`, `0` | Video visual token budget, max encoded bytes per image (`64 MiB` each / `128 MiB` request total for 50-image batches), and optional remote `https://` image/video URL fetching (`1` enables `--vision-urls`) |
 | `API_KEY`, `API_KEY_FILE` | `0`, `~/.cache/muse-glimmer-tensorfold/api.key` | Set `API_KEY=1` (or pass `TENSORFOLD_API_KEY`) to require Bearer auth on LAN |
 | `TENSORFOLD_MEMORY_RESERVE_GIB`, `TENSORFOLD_CUDA_MEMORY_LIMIT_GB` | *(unset)* | Optional memory headroom reserve / hard cap (unset uses available unified RAM for the paged KV pool) |
-| `MIN_AVAIL_GIB`, `MUSE_TENSORFOLD_MIN_FREE_MIB`, `MUSE_MEMORY_GUARD` | `40`, `32768`, `1` | Host `MemAvailable` minimum, CUDA device-free minimum, and continuous guard enable switch |
+| `MIN_AVAIL_GIB`, `MUSE_TENSORFOLD_MIN_FREE_MIB`, `MUSE_TENSORFOLD_RUNTIME_FREE_MIB`, `MUSE_TENSORFOLD_GUARD_GRACE_S`, `MUSE_MEMORY_GUARD` | `40`, `32768`, `4096`, `300`, `1` | Host minimum, startup CUDA-free minimum, runtime CUDA-free minimum, startup grace period, and guard enable switch |
+| `MUSE_MEMORY_GUARD_ACTION`, `MUSE_MEMORY_GUARD_FAIL_CLOSED` | `stop`, `1` | `stop` ends TensorFold safely on memory pressure; `stop-restart` waits for recovery and relaunches. Probe failure fails closed by default |
+| `MUSE_MEMORY_GUARD_RESTART_WAIT_S`, `MUSE_MEMORY_GUARD_COOLDOWN_S`, `MUSE_GUARD_INTERVAL_S` | `300`, `60`, `2` | Restart recovery window, post-recovery cooldown, and continuous guard poll interval |
 | `TF_MEMPOOL_WARM_MIB` | `14336` | Startup async CUDA mempool pre-warming in MiB (eliminates cold 16K–256K first-touch page-fault stalls; `0` disables) |
 | `TF_MG_KV_FP8` | `1` | Per-32-element dynamic FP8 E4M3 paged KV cache across the 13 full-attention layers (`3.45 MiB`/page, `8.39M` KV tokens with 39-layer SWA rings); set `0` for uncompressed BF16 KV (`6.50 MiB`/page) |
 | `TF_MG_BUCKET_SNAP`, `TF_QMMF_PDL` | `1`, `1` | Flat-bucket symmetric split snapping (`C=1/C=2/C=4`) and Programmatic Dependent Launch |
@@ -255,6 +257,7 @@ Settings load in order: environment → `scripts/local.sh` → `.env` → defaul
 
 ## Troubleshooting
 
+- **Unified-memory pressure:** `./start.sh` starts `scripts/memory_guard.sh` before weight loading and keeps it running. It stops TensorFold when host `MemAvailable` or CUDA device-free memory falls below the configured threshold, and probe failures fail closed. Set `MUSE_MEMORY_GUARD_ACTION=stop-restart` to wait for recovery and relaunch, or `MUSE_MEMORY_GUARD=0` to disable the guard (not recommended).
 - **Tight RAM during native rebuilds (`zig build native`):** By default `tensorfold-native` reserves most available unified RAM (`~104 GiB`) for its paged KV pool, while `zig build native` peaks at `~14–16 GiB` RSS. **Always run `./stop.sh` before building** (or set `TENSORFOLD_MEMORY_RESERVE_GIB=32` in `scripts/local.sh` if you share the Spark with other workloads).
 - **Port `8888` already in use:** Run `./stop.sh` first, or set `PORT=8889 ./start.sh` (or in `scripts/local.sh`).
 - **Rebuilding after patch edits:** Run `./stop.sh && ./scripts/prepare.sh --rebuild && ./start.sh`.

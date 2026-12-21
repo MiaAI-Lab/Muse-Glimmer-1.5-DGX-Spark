@@ -226,6 +226,27 @@ elif [[ "$API_KEY" == 1 ]]; then
   fi
 fi
 
+# Start the continuous memory guard before allocation/load begins. This covers
+# CUDA OOM and host pressure during weight load, not only after startup.
+if (( ! DRY )) && [[ "$MUSE_MEMORY_GUARD" == 1 ]]; then
+  mkdir -p "$(dirname "$MUSE_GUARD_PID_FILE")" "$LOG_DIR"
+  nohup env \
+    MIN_AVAIL_GIB="$MIN_AVAIL_GIB" \
+    MUSE_TENSORFOLD_MIN_FREE_MIB="$MUSE_TENSORFOLD_MIN_FREE_MIB" \
+    MUSE_TENSORFOLD_RUNTIME_FREE_MIB="$MUSE_TENSORFOLD_RUNTIME_FREE_MIB" \
+    MUSE_TENSORFOLD_GUARD_GRACE_S="$MUSE_TENSORFOLD_GUARD_GRACE_S" \
+    MUSE_MEMORY_GUARD_ACTION="$MUSE_MEMORY_GUARD_ACTION" \
+    MUSE_MEMORY_GUARD_FAIL_CLOSED="$MUSE_MEMORY_GUARD_FAIL_CLOSED" \
+    MUSE_MEMORY_GUARD_RESTART_WAIT_S="$MUSE_MEMORY_GUARD_RESTART_WAIT_S" \
+    MUSE_MEMORY_GUARD_COOLDOWN_S="$MUSE_MEMORY_GUARD_COOLDOWN_S" \
+    MUSE_GUARD_PID_FILE="$MUSE_GUARD_PID_FILE" \
+    MUSE_GUARD_LOG="$LOG_DIR/memory-guard.log" \
+    ./scripts/memory_guard.sh daemon >>"$LOG_DIR/memory-guard.log" 2>&1 &
+  guard_pid=$!
+  echo "$guard_pid" > "$MUSE_GUARD_PID_FILE"
+  log "Memory guard active (PID $guard_pid, action=$MUSE_MEMORY_GUARD_ACTION, threshold ${MIN_AVAIL_GIB} GiB host / startup ${MUSE_TENSORFOLD_MIN_FREE_MIB} MiB / runtime ${MUSE_TENSORFOLD_RUNTIME_FREE_MIB} MiB device / grace ${MUSE_TENSORFOLD_GUARD_GRACE_S}s)"
+fi
+
 if [[ "$RT" == docker ]]; then
   step 3 "Launch: Docker container $CONTAINER_NAME (port $PORT)"
   RUN_ARGS=(docker run -d --name "$CONTAINER_NAME" --init --gpus all --ipc=host --network host
@@ -288,6 +309,8 @@ LOGS_PID=$!
 trap 'kill $LOGS_PID 2>/dev/null || true' EXIT
 fail() {
   kill $LOGS_PID 2>/dev/null || true
+  # Startup failure must not leave the guard or server orphaned.
+  ./stop.sh >>"$LOG_DIR/memory-guard.log" 2>&1 || true
   die "$1"
 }
 
@@ -312,19 +335,6 @@ if smoke=$(curl -s --max-time 120 "${AUTH[@]}" "$URL/v1/chat/completions" -H 'Co
   log "OK: $smoke"
 else
   fail "the smoke test request failed; the server is still running"
-fi
-
-if [[ "$MUSE_MEMORY_GUARD" == 1 ]]; then
-  if [[ -s "$MUSE_GUARD_PID_FILE" ]] && kill -0 "$(cat "$MUSE_GUARD_PID_FILE")" 2>/dev/null; then
-    log "Memory guard already active (PID $(cat "$MUSE_GUARD_PID_FILE"))"
-  else
-    nohup env MIN_AVAIL_GIB="${MIN_AVAIL_GIB}" \
-      MUSE_TENSORFOLD_MIN_FREE_MIB="${MUSE_TENSORFOLD_MIN_FREE_MIB:-32768}" \
-      MUSE_GUARD_LOG="$LOG_DIR/memory-guard.log" \
-      ./scripts/memory_guard.sh daemon >>"$LOG_DIR/memory-guard.log" 2>&1 &
-    echo $! > "$MUSE_GUARD_PID_FILE"
-    log "Memory guard active (PID $!, threshold ${MIN_AVAIL_GIB} GiB host / ${MUSE_TENSORFOLD_MIN_FREE_MIB:-32768} MiB device)"
-  fi
 fi
 
 mem_here=$(mem_available_gib)

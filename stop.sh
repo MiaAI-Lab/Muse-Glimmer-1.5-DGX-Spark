@@ -9,7 +9,9 @@ set -euo pipefail
 cd "$(dirname "$(readlink -f "$0")")"
 source ./scripts/config.sh
 
-if [[ -s "$MUSE_GUARD_PID_FILE" ]]; then
+# Memory pressure can call stop.sh from the guard itself. In that case keep
+# the guard process alive so it can either exit or wait and restart cleanly.
+if [[ "${MUSE_STOP_KEEP_GUARD:-0}" != 1 && -s "$MUSE_GUARD_PID_FILE" ]]; then
   guard_pid=$(cat "$MUSE_GUARD_PID_FILE" 2>/dev/null || true)
   if [[ -n "$guard_pid" ]] && kill -0 "$guard_pid" 2>/dev/null; then
     kill "$guard_pid" 2>/dev/null || true
