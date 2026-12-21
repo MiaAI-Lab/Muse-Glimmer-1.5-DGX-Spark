@@ -39,6 +39,17 @@
 # TENSORFOLD_MEMORY_RESERVE_GIB=24
 # TENSORFOLD_CUDA_MEMORY_LIMIT_GB=72
 
+# Unified-memory safety guard (enabled by default). It runs during startup/load and continuously afterward.
+# stop = stop safely on pressure; stop-restart = stop, wait for recovery, then relaunch.
+# MUSE_MEMORY_GUARD=1
+# MUSE_MEMORY_GUARD_ACTION=stop
+# MIN_AVAIL_GIB=40
+# MUSE_TENSORFOLD_MIN_FREE_MIB=32768
+# MUSE_MEMORY_GUARD_FAIL_CLOSED=1
+# MUSE_MEMORY_GUARD_INTERVAL_S=2
+# MUSE_MEMORY_GUARD_RESTART_WAIT_S=300
+# MUSE_MEMORY_GUARD_COOLDOWN_S=60
+
 # Optional GB10 DFlash-2, FP8 KV, & prompt-cache tuning
 # TF_MEMPOOL_WARM_MIB=14336
 # TF_MG_KV_FP8=1

@@ -4,6 +4,7 @@ __pycache__/
 *.pyc
 logs/
 run/
+.cache/
 runs/
 docs/
 handoff*.md
