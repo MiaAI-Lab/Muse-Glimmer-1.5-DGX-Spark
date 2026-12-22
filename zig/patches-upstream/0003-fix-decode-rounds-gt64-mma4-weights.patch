@@ -1,0 +1,58 @@
+diff --git a/zig/src/families/muse_glimmer_nvfp4/cuda.zig b/zig/src/families/muse_glimmer_nvfp4/cuda.zig
+index 1413d6d0..ef775a0d 100644
+--- a/zig/src/families/muse_glimmer_nvfp4/cuda.zig
++++ b/zig/src/families/muse_glimmer_nvfp4/cuda.zig
+@@ -441,7 +441,7 @@ pub fn headNonfinite(e: dense.pass.Engine(R)) ?u64 {
+ }
+ 
+ /// Fast W4A16 BF16xFP4 or hardware FP16xFP4 decode dispatch (sk=1, wave-balanced BN=64/128, PDL WFIRST).
+-fn w4a16DecodeMany(p: P, x: u64, k: usize, list: []const cuda.qmmf.Many, mma4_b: bool, in_f16: bool) !bool {
++fn w4a16DecodeTile(p: P, x: u64, k: usize, list: []const cuda.qmmf.Many, mma4_b: bool, in_f16: bool) !bool {
+     if (!p.own.fast_decode or p.rows == 0 or p.rows > 64 or list.len == 0 or list.len > 4) return false;
+     var total_n: usize = 0;
+     for (list) |it| {
+@@ -507,6 +507,26 @@ fn w4a16DecodeMany(p: P, x: u64, k: usize, list: []const cuda.qmmf.Many, mma4_b:
+     return true;
+ }
+ 
++/// Most rows one W4A16 decode launch takes.
++const decode_tile_rows: usize = 64;
++
++/// `w4a16DecodeTile` for a round of any width. Weights in the mma4 layout have no other decode reader: the generic
++/// qmmf lane takes their codes for qmmf order and gets every row of the round wrong, so a round past 64 rows
++/// (several streams' verify windows together) runs here in slices of at most 64 rows.
++fn w4a16DecodeMany(p: P, x: u64, k: usize, list: []const cuda.qmmf.Many, mma4_b: bool, in_f16: bool) !bool {
++    if (!mma4_b or p.rows <= decode_tile_rows) return w4a16DecodeTile(p, x, k, list, mma4_b, in_f16);
++    if (list.len == 0 or list.len > 4) return error.SwizzledWeightLane;
++    var at: usize = 0;
++    while (at < p.rows) : (at += decode_tile_rows) {
++        var slice = p.*;
++        slice.rows = @min(decode_tile_rows, p.rows - at);
++        var parts: [4]cuda.qmmf.Many = undefined;
++        for (list, parts[0..list.len]) |it, *o| o.* = .{ .w = it.w, .out = it.out + at * it.w.n * 2 };
++        if (!try w4a16DecodeTile(&slice, x + at * k * 2, k, parts[0..list.len], mma4_b, in_f16)) return error.SwizzledWeightLane;
++    }
++    return true;
++}
++
+ /// Fast linear dispatch: sm_121 NVFP4 prefill/decode when .fp4, else qmmf.Lane (.fp8 / .bf16).
+ fn linear(p: P, w: cuda.qmmf.Weight, x: u64, out: u64) !void {
+     if (w.mode == .fp4 and p.prompt and p.rows >= 64) {
+@@ -989,7 +1009,7 @@ pub fn layer(p: P, i: usize) !void {
+     const use_f16_prefill = !use_attn_fp4_prefill and p.prompt and p.rows >= 128 and p.own.sm12x_fp4 and
+         L.q.mode == .fp4 and L.k.mode == .fp4 and L.v.mode == .fp4 and L.gate.mode == .fp4 and L.o.mode == .fp4 and
+         L.q.npad % 128 == 0 and L.k.npad % 128 == 0 and L.v.npad % 128 == 0 and L.gate.npad % 128 == 0 and L.o.npad % 128 == 0;
+-    const use_mlp_f16_decode = !p.prompt and p.rows >= 1 and p.rows <= 64 and p.own.decode_f16 and p.own.sm12x_fp4 and p.own.fast_decode and
++    const use_mlp_f16_decode = !p.prompt and p.rows >= 1 and (p.rows <= decode_tile_rows or (p.w.attn_mma4 and p.w.mlp_mma4)) and p.own.decode_f16 and p.own.sm12x_fp4 and p.own.fast_decode and
+         L.mlp_gate.mode == .fp4 and L.mlp_up.mode == .fp4 and L.mlp_down.mode == .fp4 and
+         L.mlp_gate.npad % 128 == 0 and L.mlp_up.npad % 128 == 0 and L.mlp_down.npad % 128 == 0;
+     const use_f16_decode = use_mlp_f16_decode and !use_attn_fp4_prefill and !use_f16_prefill and
+@@ -1519,7 +1539,7 @@ pub fn layer(p: P, i: usize) !void {
+         const next_f16 = if (i + 1 < c.layers)
+             (use_f16_prefill or use_f16_decode)
+         else
+-            (!p.prompt and use_f16_decode and p.own.fast_decode and p.w.head.mode == .fp4 and p.w.head.npad % 128 == 0);
++            (!p.prompt and use_f16_decode and p.rows <= decode_tile_rows and p.own.fast_decode and p.w.head.mode == .fp4 and p.w.head.npad % 128 == 0);
+         try postnormAddRmsnorm(p, x.h, x.r, L.post_ffn_norm, next_w, x.x, c.post_norm_eps, c.rms_norm_eps, next_f16);
+     }
+ 
